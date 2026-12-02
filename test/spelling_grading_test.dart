@@ -268,4 +268,108 @@ void main() {
       await drainSpeechWaits(tester);
     });
   });
+
+  // A parent's 1-star review (2026-11-30): the app "does not let me finish
+  // spelling any of my words". Recognizers end on a pause, and hands-free
+  // mode graded whatever had been heard by then.
+  group('hands-free lets a child pause between letters', () {
+    Future<void> listen(
+      WidgetTester tester,
+      List<String> script, {
+      bool handsFree = true,
+    }) async {
+      tester.view.physicalSize = const Size(400, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      SharedPreferences.setMockInitialValues({});
+      final storage = StorageService(await SharedPreferences.getInstance());
+      await storage.setAutoListen(handsFree);
+      final c = ProviderContainer(
+        retry: (_, _) => null,
+        overrides: [
+          storageServiceProvider.overrideWithValue(storage),
+          iapServiceProvider.overrideWithValue(IapService()),
+          sttServiceProvider.overrideWithValue(_ScriptedStt(script)),
+        ],
+      );
+      addTearDown(c.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: c,
+          child: MaterialApp(
+            theme: AppTheme.light,
+            home: const TestScreen(
+              words: [Word('cat', 'A small furry animal.', 'The cat slept.')],
+              title: 'Level 1 trial',
+              savesStats: false,
+              initialMode: InputMode.mic,
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.byIcon(Icons.mic_rounded).last);
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 400));
+      }
+    }
+
+    Future<void> drain(WidgetTester tester) async {
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(seconds: 13));
+      }
+    }
+
+    testWidgets('letters said in two breaths are one answer', (tester) async {
+      await listen(tester, ['c a', 't']);
+      expect(find.text('Not quite'), findsNothing);
+      expect(find.text('Correct!'), findsOneWidget);
+      await drain(tester);
+    });
+
+    testWidgets('one letter at a time is one answer', (tester) async {
+      await listen(tester, ['c', 'a', 't']);
+      expect(find.text('Correct!'), findsOneWidget);
+      await drain(tester);
+    });
+
+    testWidgets('stopping early is not marked wrong', (tester) async {
+      await listen(tester, ['c a']);
+      expect(find.text('Not quite'), findsNothing);
+      expect(find.text('Correct!'), findsNothing);
+      expect(find.text('CA'), findsOneWidget);
+      expect(find.textContaining('Keep going'), findsOneWidget);
+      // The child can still hand in what they have.
+      await tester.ensureVisible(find.text('Check my spelling'));
+      await tester.tap(find.text('Check my spelling'));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Not quite'), findsOneWidget);
+      await drain(tester);
+    });
+
+    testWidgets('a full-length wrong spelling is still graded', (tester) async {
+      await listen(tester, ['k a t']);
+      expect(find.text('Not quite'), findsOneWidget);
+      await drain(tester);
+    });
+
+    testWidgets('saying the word after some letters is not accepted', (
+      tester,
+    ) async {
+      await listen(tester, ['c a', 'cat']);
+      expect(find.text('Correct!'), findsNothing);
+      expect(find.text('Not quite'), findsNothing);
+      await drain(tester);
+    });
+
+    testWidgets('with hands-free off nothing is graded until Check', (
+      tester,
+    ) async {
+      await listen(tester, ['c a'], handsFree: false);
+      expect(find.text('Not quite'), findsNothing);
+      expect(find.text('CA'), findsOneWidget);
+      await drain(tester);
+    });
+  });
 }

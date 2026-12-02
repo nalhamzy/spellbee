@@ -25,6 +25,10 @@ enum InputMode { keyboard, mic, tiles }
 class _ItemState {
   String typed = '';
   String sttTranscript = '';
+
+  /// Letters from earlier breaths of the same hands-free answer. The
+  /// recognizer ends on a pause, so one spelling can arrive in pieces.
+  String sttHeard = '';
   bool revealed = false;
   bool? correct;
   bool submitted = false;
@@ -293,7 +297,7 @@ class _TestScreenState extends ConsumerState<TestScreen>
           });
           return;
         }
-        setState(() => _s.sttTranscript = transcript);
+        setState(() => _s.sttTranscript = '${_s.sttHeard} $transcript'.trim());
         if (isFinal) {
           stt.stop().then((_) {
             if (!mounted) return;
@@ -303,7 +307,11 @@ class _TestScreenState extends ConsumerState<TestScreen>
             if (ref.read(autoListenProvider) &&
                 !_s.revealed &&
                 _s.sttTranscript.trim().isNotEmpty) {
-              _submit();
+              if (_isUnfinishedSpelling) {
+                _keepListening(gotMore: transcript.trim().isNotEmpty);
+              } else {
+                _submit();
+              }
             }
           });
         }
@@ -325,6 +333,31 @@ class _TestScreenState extends ConsumerState<TestScreen>
     }
   }
 
+  /// Letters so far, but fewer than the word has: a child pausing to think,
+  /// not an answer. Saying the word itself is never "unfinished".
+  bool get _isUnfinishedSpelling {
+    final spoken = _spoken;
+    final lettersOnly =
+        spoken.kind == SpokenAnswerKind.letters ||
+        (spoken.kind == SpokenAnswerKind.unclear && spoken.isSpellingShape);
+    return lettersOnly &&
+        spoken.letters.isNotEmpty &&
+        spoken.letters.length < _w.letters.length;
+  }
+
+  /// Hold the letters and open the mic again. When a breath adds nothing the
+  /// child has stopped: do not reopen the mic forever. The hint under the
+  /// letters (see _micInput) leaves the choice of handing it in to them.
+  Future<void> _keepListening({required bool gotMore}) async {
+    _s.sttHeard = _s.sttTranscript;
+    final epoch = _speakEpoch;
+    final item = _s;
+    if (!gotMore) return;
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+    if (!mounted || epoch != _speakEpoch || item != _s || _s.revealed) return;
+    await _toggleMic();
+  }
+
   /// Clear the current word's input and go back to "not attempted" state.
   /// Works for every input, before or after reveal.
   Future<void> _clearAndRetry() async {
@@ -334,6 +367,7 @@ class _TestScreenState extends ConsumerState<TestScreen>
     setState(() {
       _s.typed = '';
       _s.sttTranscript = '';
+      _s.sttHeard = '';
       _s.revealed = false;
       _s.correct = null;
       _s.submitted = false;
@@ -471,7 +505,10 @@ class _TestScreenState extends ConsumerState<TestScreen>
     _speakEpoch++;
     await _stt.stop();
     if (!mounted) return;
-    setState(() => _s.sttTranscript = '');
+    setState(() {
+      _s.sttTranscript = '';
+      _s.sttHeard = '';
+    });
 
     final saidIt = spoken.kind == SpokenAnswerKind.wholeWord;
     final thing = _isNumberRound ? 'number' : 'word';
@@ -650,6 +687,7 @@ class _TestScreenState extends ConsumerState<TestScreen>
       _s.missedOnce = true;
       _s.typed = '';
       _s.sttTranscript = '';
+      _s.sttHeard = '';
       _s.answeredWith = null;
     });
     _next();
@@ -1117,6 +1155,16 @@ class _TestScreenState extends ConsumerState<TestScreen>
                 : 'Say "repeat" to hear the word again.',
             textAlign: TextAlign.center,
             style: const TextStyle(color: AppTheme.mute, fontSize: 12),
+          ),
+        ] else if (autoListen &&
+            !stt.listening &&
+            !_s.revealed &&
+            _isUnfinishedSpelling) ...[
+          SizedBox(height: context.s(6)),
+          const Text(
+            'Keep going: tap the mic for more letters, or check it.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: AppTheme.mute, fontSize: 12),
           ),
         ],
       ],
