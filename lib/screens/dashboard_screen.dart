@@ -6,6 +6,7 @@ import 'package:spellbee/core/models/test_result.dart';
 import 'package:spellbee/core/models/word.dart';
 import 'package:spellbee/core/utils/responsive.dart';
 import 'package:spellbee/providers/providers.dart';
+import 'package:spellbee/screens/bee_season_screen.dart';
 import 'package:spellbee/screens/number_bee_screen.dart';
 import 'package:spellbee/screens/adventures_screen.dart';
 import 'package:spellbee/screens/paywall_screen.dart';
@@ -120,6 +121,9 @@ class DashboardScreen extends ConsumerWidget {
                 onWordPacks: () =>
                     ref.read(tabProvider.notifier).go(AppTab.practice),
                 onLists: () => ref.read(tabProvider.notifier).go(AppTab.lists),
+                onBeeSeason: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const BeeSeasonScreen()),
+                ),
                 onNumberBee: () => Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const NumberBeeScreen()),
                 ),
@@ -626,12 +630,14 @@ class _ActivityGrid extends StatelessWidget {
   final VoidCallback onLists;
   final VoidCallback onNumberBee;
   final VoidCallback onTiles;
+  final VoidCallback onBeeSeason;
 
   const _ActivityGrid({
     required this.onWordPacks,
     required this.onLists,
     required this.onNumberBee,
     required this.onTiles,
+    required this.onBeeSeason,
   });
 
   @override
@@ -695,6 +701,17 @@ class _ActivityGrid extends StatelessWidget {
               ),
             ),
           ],
+        ),
+        SizedBox(height: gap),
+        _ActivityTile(
+          icon: Icons.emoji_events_rounded,
+          color: AppTheme.honeyDark,
+          background: AppTheme.peach,
+          gradient: AppTheme.ctaGradient,
+          title: 'Bee Season',
+          subtitle: '500 words, grades 3 to 5',
+          badge: 'NEW',
+          onTap: onBeeSeason,
         ),
       ],
     );
