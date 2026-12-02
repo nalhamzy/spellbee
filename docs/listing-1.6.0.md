@@ -3,7 +3,7 @@
 ### What's New in 1.6.0 (iOS What's New and Play release notes, en-US)
 Max 500 characters per store. No price and no "free" wording (Apple 2.3.7). Written for parents.
 ```
-• Spelling aloud now waits: in hands-free mode your child can pause between letters without being marked too early
+• Spelling aloud now waits: your child can pause between letters without being marked too early
 • New: Bee Season, 500 words for grades 3, 4 and 5 in short sets to hear, spell and review. The first set of each grade is open to everyone; Premium opens the rest
 • Small fixes and polish
 ```
