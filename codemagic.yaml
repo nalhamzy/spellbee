@@ -44,6 +44,8 @@ workflows:
       vars:
         PACKAGE_NAME: "com.idealai.spellbee"
         BUNDLE_ID: "com.idealai.spellbee"
+        # Anonymous funnel counters (docs/privacy.html, from 1.7.1). A public address, not a secret.
+        EVENTS_URL: "https://us-central1-rhyme-aa29b.cloudfunctions.net/studioEventsIngest"
     scripts:
       - name: Extract version from pubspec
         script: |
@@ -141,6 +143,8 @@ workflows:
         - ios_signing
       vars:
         BUNDLE_ID: "com.idealai.spellbee"
+        # Anonymous funnel counters (docs/privacy.html, from 1.7.1). A public address, not a secret.
+        EVENTS_URL: "https://us-central1-rhyme-aa29b.cloudfunctions.net/studioEventsIngest"
     scripts:
       - name: Extract version from pubspec
         script: |
@@ -213,6 +217,8 @@ workflows:
         - spellbee_secrets
       vars:
         PACKAGE_NAME: "com.idealai.spellbee"
+        # Anonymous funnel counters (docs/privacy.html, from 1.7.1). A public address, not a secret.
+        EVENTS_URL: "https://us-central1-rhyme-aa29b.cloudfunctions.net/studioEventsIngest"
     scripts:
       - name: Extract version from pubspec
         script: |
