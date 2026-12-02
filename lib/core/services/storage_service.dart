@@ -87,6 +87,28 @@ class StorageService implements PendingVerificationStore {
     }
   }
 
+  // ── Mock bee: longest run per grade ────────────────────────────────
+
+  static const _kMockBee = 'sb.mockbee.v1';
+
+  Map<int, int> loadMockBeeBest() {
+    final raw = _prefs.getString(_kMockBee);
+    if (raw == null) return const {};
+    try {
+      return {
+        for (final e in (jsonDecode(raw) as Map<String, dynamic>).entries)
+          int.parse(e.key): (e.value as num).toInt(),
+      };
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  Future<void> saveMockBeeBest(Map<int, int> best) => _prefs.setString(
+    _kMockBee,
+    jsonEncode({for (final e in best.entries) '${e.key}': e.value}),
+  );
+
   // ── Player stats ───────────────────────────────────────────────────
 
   static const _kStats = 'sb.stats.v1';

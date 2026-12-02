@@ -4,6 +4,7 @@ import 'package:spellbee/core/constants/theme.dart';
 import 'package:spellbee/core/data/bee_season_pack.dart';
 import 'package:spellbee/core/utils/responsive.dart';
 import 'package:spellbee/providers/providers.dart';
+import 'package:spellbee/screens/mock_bee_screen.dart';
 import 'package:spellbee/screens/paywall_screen.dart';
 import 'package:spellbee/screens/test_screen.dart';
 
@@ -89,6 +90,8 @@ class _BeeSeasonScreenState extends ConsumerState<BeeSeasonScreen> {
                   ],
                 ),
                 SizedBox(height: context.s(14)),
+                MockBeeCard(grade: _grade),
+                SizedBox(height: context.s(10)),
                 for (var i = 0; i < sets.length; i++) ...[
                   _SetTile(
                     key: Key('bee-season-set-$i'),

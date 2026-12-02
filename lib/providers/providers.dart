@@ -404,6 +404,51 @@ class MathRoundsTodayNotifier extends Notifier<int> {
   }
 }
 
+// ─── Mock bee ───────────────────────────────────────────────────────────
+
+/// Mock bees started today. Free tier gets [kFreeMockBeesPerDay].
+const kFreeMockBeesPerDay = 1;
+
+final mockBeesTodayProvider = NotifierProvider<MockBeesTodayNotifier, int>(
+  MockBeesTodayNotifier.new,
+);
+
+class MockBeesTodayNotifier extends Notifier<int> {
+  static const _name = 'mockbee';
+
+  @override
+  int build() {
+    ref.watch(dayTickProvider);
+    return ref.read(storageServiceProvider).getDailyCount(_name);
+  }
+
+  Future<void> increment() async {
+    state = state + 1;
+    await ref.read(storageServiceProvider).setDailyCount(_name, state);
+  }
+}
+
+/// Longest run in a mock bee, per grade. On this device only.
+final mockBeeBestProvider =
+    NotifierProvider<MockBeeBestNotifier, Map<int, int>>(
+      MockBeeBestNotifier.new,
+    );
+
+class MockBeeBestNotifier extends Notifier<Map<int, int>> {
+  @override
+  Map<int, int> build() => ref.read(storageServiceProvider).loadMockBeeBest();
+
+  /// Keeps [run] if it beats the best for [grade]. Returns the old best.
+  Future<int> record(int grade, int run) async {
+    final before = state[grade] ?? 0;
+    if (run > before) {
+      state = {...state, grade: run};
+      await ref.read(storageServiceProvider).saveMockBeeBest(state);
+    }
+    return before;
+  }
+}
+
 // ─── Hands-free spell-aloud ─────────────────────────────────────────────
 
 final autoListenProvider = NotifierProvider<AutoListenNotifier, bool>(

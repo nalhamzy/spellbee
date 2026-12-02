@@ -15,6 +15,7 @@ import 'package:spellbee/core/services/tts_service.dart' show TtsService;
 import 'package:spellbee/core/utils/number_words.dart';
 import 'package:spellbee/core/utils/responsive.dart';
 import 'package:spellbee/providers/providers.dart';
+import 'package:spellbee/screens/mock_bee_screen.dart';
 import 'package:spellbee/screens/results_screen.dart';
 import 'package:spellbee/widgets/letter_tiles.dart';
 
@@ -69,6 +70,10 @@ class TestScreen extends ConsumerStatefulWidget {
   final String? returnLabel;
   final String? completionMessage;
 
+  /// Set for a mock bee of that grade: typing only, no hints, no second
+  /// tries, and the first miss ends the round.
+  final int? mockBeeGrade;
+
   /// Optional callback invoked after stats are saved and the test completes
   /// successfully (all words answered). Used by the daily-word flow to
   /// trigger streak tracking.
@@ -88,6 +93,7 @@ class TestScreen extends ConsumerStatefulWidget {
     this.initialMode = InputMode.keyboard,
     this.returnLabel,
     this.completionMessage,
+    this.mockBeeGrade,
   });
 
   @override
@@ -128,6 +134,10 @@ class _TestScreenState extends ConsumerState<TestScreen>
   _ItemState get _s => _items[_idx];
   bool get _isLast => _idx >= widget.words.length - 1;
   bool get _isFirst => _idx <= 0;
+  bool get _isBee => widget.mockBeeGrade != null;
+
+  /// A bee that ended early only counts the words that were asked.
+  int get _askedCount => _isBee ? _idx + 1 : widget.words.length;
   bool get _premium => ref.read(isPremiumProvider);
   bool get _isNumberRound =>
       widget.kind == RoundKind.numbers || widget.kind == RoundKind.math;
@@ -565,6 +575,10 @@ class _TestScreenState extends ConsumerState<TestScreen>
       _s.answeredWith = correct ? _mode : null;
     });
 
+    if (_isBee && correct && _isFirst && !_premium) {
+      unawaited(ref.read(mockBeesTodayProvider.notifier).increment());
+    }
+
     // Update longest streak tracker.
     final s = _runStreak;
     if (s > _longestStreak) _longestStreak = s;
@@ -623,7 +637,7 @@ class _TestScreenState extends ConsumerState<TestScreen>
   // ── Navigation ─────────────────────────────────────────────────────
 
   void _previous() {
-    if (_isFirst || _navigating) return;
+    if (_isFirst || _isBee || _navigating) return;
     _navigating = true;
     _s.autoAdvance?.cancel();
     _speakEpoch++;
@@ -649,7 +663,7 @@ class _TestScreenState extends ConsumerState<TestScreen>
       await _tts.stop();
       await _stt.stop();
       if (!mounted) return;
-      if (_isLast) {
+      if (_isLast || (_isBee && _s.correct == false)) {
         await _finish();
         return;
       }
@@ -697,7 +711,7 @@ class _TestScreenState extends ConsumerState<TestScreen>
     final items = <AskedItem>[];
     var micCorrect = 0;
     var tilesCorrect = 0;
-    for (var i = 0; i < widget.words.length; i++) {
+    for (var i = 0; i < _askedCount; i++) {
       final it = _items[i];
       final target = widget.words[i].text;
       // it.typed holds the graded answer for every mode (set in _grade),
@@ -740,7 +754,7 @@ class _TestScreenState extends ConsumerState<TestScreen>
       // for words that were clean on the first try.
       final struggled = <String>[];
       final clean = <String>[];
-      for (var i = 0; i < widget.words.length; i++) {
+      for (var i = 0; i < _askedCount; i++) {
         final target = widget.words[i].text;
         if (!items[i].independentRecall) {
           struggled.add(target);
@@ -769,6 +783,23 @@ class _TestScreenState extends ConsumerState<TestScreen>
       outcome = await ref
           .read(progressionProvider.notifier)
           .recordRound(result);
+    }
+    final grade = widget.mockBeeGrade;
+    if (grade != null && mounted) {
+      final before = await ref
+          .read(mockBeeBestProvider.notifier)
+          .record(grade, result.correct);
+      if (!mounted) return;
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(
+          builder: (_) => MockBeeResultScreen(
+            grade: grade,
+            result: result,
+            previousBest: before,
+          ),
+        ),
+      );
+      return;
     }
     if (!mounted) return;
     Navigator.of(context).pushReplacement(
@@ -867,11 +898,12 @@ class _TestScreenState extends ConsumerState<TestScreen>
           onPressed: () => Navigator.of(context).pop(),
         ),
         actions: [
-          IconButton(
-            tooltip: 'Hint',
-            icon: const Icon(Icons.lightbulb_outline_rounded),
-            onPressed: _showHintMenu,
-          ),
+          if (!_isBee)
+            IconButton(
+              tooltip: 'Hint',
+              icon: const Icon(Icons.lightbulb_outline_rounded),
+              onPressed: _showHintMenu,
+            ),
         ],
       ),
       body: Container(
@@ -901,8 +933,10 @@ class _TestScreenState extends ConsumerState<TestScreen>
                             onHearExample: _speakExample,
                           ),
                           SizedBox(height: context.s(16)),
-                          _modeToggle(),
-                          SizedBox(height: context.s(16)),
+                          if (!_isBee) ...[
+                            _modeToggle(),
+                            SizedBox(height: context.s(16)),
+                          ],
                           switch (_mode) {
                             InputMode.keyboard => _keyboardInput(),
                             InputMode.mic => _micInput(),
@@ -940,15 +974,18 @@ class _TestScreenState extends ConsumerState<TestScreen>
         children: [
           Row(
             children: [
-              IconButton(
-                onPressed: _isFirst ? null : _previous,
-                icon: const Icon(Icons.chevron_left_rounded),
-                tooltip: 'Previous word',
-                style: IconButton.styleFrom(
-                  backgroundColor: _isFirst ? AppTheme.surface2 : AppTheme.mint,
-                  foregroundColor: _isFirst ? AppTheme.mute : AppTheme.ink,
+              if (!_isBee)
+                IconButton(
+                  onPressed: _isFirst ? null : _previous,
+                  icon: const Icon(Icons.chevron_left_rounded),
+                  tooltip: 'Previous word',
+                  style: IconButton.styleFrom(
+                    backgroundColor: _isFirst
+                        ? AppTheme.surface2
+                        : AppTheme.mint,
+                    foregroundColor: _isFirst ? AppTheme.mute : AppTheme.ink,
+                  ),
                 ),
-              ),
               const SizedBox(width: 8),
               Expanded(
                 child: Column(
@@ -964,7 +1001,9 @@ class _TestScreenState extends ConsumerState<TestScreen>
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Word ${_idx + 1} of ${widget.words.length} - Streak $_runStreak',
+                      _isBee
+                          ? 'Word ${_idx + 1} - one miss ends the bee'
+                          : 'Word ${_idx + 1} of ${widget.words.length} - Streak $_runStreak',
                       style: const TextStyle(
                         color: AppTheme.mute,
                         fontSize: 12,
@@ -978,7 +1017,7 @@ class _TestScreenState extends ConsumerState<TestScreen>
               TextButton.icon(
                 onPressed: _skip,
                 icon: const Icon(Icons.skip_next_rounded, size: 18),
-                label: const Text('Skip'),
+                label: Text(_isBee ? 'Give up' : 'Skip'),
                 style: TextButton.styleFrom(foregroundColor: AppTheme.mute),
               ),
             ],
@@ -1180,6 +1219,7 @@ class _TestScreenState extends ConsumerState<TestScreen>
       InputMode.tiles => !(_s.tiles?.isEmpty ?? true),
     };
     if (!hasInput && !_s.revealed) return const SizedBox.shrink();
+    if (_isBee && _s.revealed) return const SizedBox.shrink();
     return Align(
       alignment: Alignment.centerRight,
       child: TextButton.icon(
@@ -1320,6 +1360,23 @@ class _TestScreenState extends ConsumerState<TestScreen>
               letterSpacing: 0.5,
             ),
           ),
+        ),
+      );
+    }
+
+    if (_isBee) {
+      return SizedBox(
+        width: double.infinity,
+        height: context.s(56),
+        child: FilledButton.icon(
+          key: const Key('mock-bee-end'),
+          style: FilledButton.styleFrom(
+            backgroundColor: AppTheme.ink,
+            foregroundColor: Colors.white,
+          ),
+          onPressed: _next,
+          icon: const Icon(Icons.emoji_events_rounded),
+          label: const Text('See how you did'),
         ),
       );
     }

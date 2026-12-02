@@ -153,6 +153,7 @@ enum PaywallSource {
   studioVoice,
   results,
   beeSeason,
+  mockBee,
 }
 
 class PaywallScreen extends ConsumerStatefulWidget {
@@ -560,6 +561,7 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
       'More adventures, school lists and Math Bee for the next rounds.',
     PaywallSource.beeSeason =>
       'Open every Bee Season set for grades 3, 4 and 5.',
+    PaywallSource.mockBee => 'Unlimited mock bees for grades 3, 4 and 5.',
     PaywallSource.general => 'Turn school words into small, happy wins.',
   };
 
@@ -623,7 +625,7 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
       children: [
         row(
           Icons.emoji_events_rounded,
-          'All 500 Bee Season words — grades 3, 4 and 5',
+          'All 500 Bee Season words and unlimited mock bees',
         ),
         row(
           Icons.explore_rounded,

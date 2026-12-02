@@ -645,6 +645,17 @@ class _ActivityGrid extends StatelessWidget {
     final gap = context.s(10);
     return Column(
       children: [
+        _ActivityTile(
+          icon: Icons.emoji_events_rounded,
+          color: AppTheme.honeyDark,
+          background: AppTheme.peach,
+          gradient: AppTheme.ctaGradient,
+          title: 'Bee Season',
+          subtitle: 'Mock bee and 500 words',
+          badge: 'NEW',
+          onTap: onBeeSeason,
+        ),
+        SizedBox(height: gap),
         Row(
           children: [
             Expanded(
@@ -701,17 +712,6 @@ class _ActivityGrid extends StatelessWidget {
               ),
             ),
           ],
-        ),
-        SizedBox(height: gap),
-        _ActivityTile(
-          icon: Icons.emoji_events_rounded,
-          color: AppTheme.honeyDark,
-          background: AppTheme.peach,
-          gradient: AppTheme.ctaGradient,
-          title: 'Bee Season',
-          subtitle: '500 words, grades 3 to 5',
-          badge: 'NEW',
-          onTap: onBeeSeason,
         ),
       ],
     );
