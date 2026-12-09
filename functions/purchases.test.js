@@ -2,7 +2,7 @@
 const {test} = require("node:test");
 const assert = require("node:assert/strict");
 const {generateKeyPairSync} = require("node:crypto");
-const {validateRequest, googleEntitlement, appleEntitlement, verifyApple, verifyGoogle} = require("./purchases");
+const {validateRequest, googleEntitlement, appleEntitlement, verifyApple, verifyGoogle, sendToRevenueCat, googleCustomerId} = require("./purchases");
 const now = Date.parse("2026-09-13T00:00:00Z");
 const monthly = "spellbee_premium_monthly";
 const yearly = "spellbee_premium_yearly";
@@ -92,4 +92,49 @@ test("Google package is server-fixed and credentials are sent only to Google", a
     }, now);
   assert.equal(result.active, true);
   assert.match(urls[1], /applications\/com.idealai.spellbee\/purchases\/subscriptionsv2/);
+});
+test("RevenueCat gets the Apple signed transaction under a stable customer id", async () => {
+  let reported;
+  const signed = jws(apple({productId: lifetime, type: "Non-Consumable"}));
+  await verifyApple({productId: lifetime, credential: "123456"}, ecKey, async () => response({signedTransactionInfo: signed}), now,
+    (value) => { reported = value; });
+  assert.deepEqual(reported, {platform: "ios", appUserId: "spellbee_ios_123456", fetchToken: signed, productId: lifetime});
+});
+test("RevenueCat is not told about a purchase that failed verification", async () => {
+  let reported = null;
+  await assert.rejects(() => verifyApple({productId: monthly, credential: "123456"}, ecKey,
+    async () => response({signedTransactionInfo: jws(apple({bundleId: "other"}))}), now, (value) => { reported = value; }));
+  assert.equal(reported, null);
+});
+test("RevenueCat gets the Google token and product, keyed by the order root", async () => {
+  const privateKey = generateKeyPairSync("rsa", {modulusLength: 2048}).privateKey.export({type: "pkcs8", format: "pem"});
+  let reported;
+  let calls = 0;
+  await verifyGoogle({productId: monthly, credential: "store-purchase-token"},
+    JSON.stringify({client_email: "test@example.invalid", private_key: privateKey}), async (url) => {
+      calls++;
+      return url.includes("oauth2") ? response({access_token: "mock-token"}) :
+        response(google("SUBSCRIPTION_STATE_ACTIVE", {latestOrderId: "GPA.1234-5678-9012-34567..3"}));
+    }, now + 1, (value) => { reported = value; });
+  assert.deepEqual(reported, {platform: "android", appUserId: "spellbee_play_GPA.1234-5678-9012-34567",
+    fetchToken: "store-purchase-token", productId: monthly});
+  assert.match(googleCustomerId({}, "token-without-order"), /^spellbee_play_[0-9a-f]{32}$/);
+});
+test("RevenueCat request shape, and failures never throw", async () => {
+  let call;
+  const ok = await sendToRevenueCat({platform: "android", appUserId: "spellbee_play_x", fetchToken: "tok", productId: monthly},
+    async (url, options) => { call = {url, options}; return {ok: true, status: 200}; });
+  assert.equal(ok.sent, true);
+  assert.equal(call.url, "https://api.revenuecat.com/v1/receipts");
+  assert.equal(call.options.headers["X-Platform"], "android");
+  assert.match(call.options.headers.Authorization, /^Bearer goog_/);
+  assert.deepEqual(JSON.parse(call.options.body), {app_user_id: "spellbee_play_x", fetch_token: "tok", product_id: monthly});
+  const ios = await sendToRevenueCat({platform: "ios", appUserId: "spellbee_ios_1", fetchToken: "jws", productId: monthly},
+    async (url, options) => { call = {url, options}; return {ok: false, status: 400}; });
+  assert.deepEqual(ios, {sent: false, status: 400});
+  assert.match(call.options.headers.Authorization, /^Bearer appl_/);
+  assert.equal(JSON.parse(call.options.body).product_id, undefined);
+  assert.deepEqual(await sendToRevenueCat({platform: "ios", appUserId: "a", fetchToken: "b"}, async () => { throw new Error("down"); }),
+    {sent: false, status: null});
+  assert.deepEqual(await sendToRevenueCat(null), {sent: false, status: null});
 });

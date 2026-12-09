@@ -78,7 +78,7 @@ function appleEntitlement(productId, transaction, status, renewal, now = Date.no
   return entitlement(productId, [1, 4].includes(status) && !transaction.revocationDate && expiry > now, expiry, now, transaction.environment);
 }
 let googleToken;
-async function verifyGoogle(body, credentials, request = fetch, now = Date.now()) {
+async function verifyGoogle(body, credentials, request = fetch, now = Date.now(), report = () => {}) {
   if (!googleToken || googleToken.until < now) {
     const account = JSON.parse(credentials);
     const seconds = Math.floor(now / 1000);
@@ -94,7 +94,9 @@ async function verifyGoogle(body, credentials, request = fetch, now = Date.now()
   const path = body.productId === LIFETIME ? `products/${body.productId}/tokens` : "subscriptionsv2/tokens";
   try {
     const result = await jsonRequest(`${root}/${path}/${encodeURIComponent(body.credential)}`, {headers: {Authorization: `Bearer ${googleToken.value}`}}, request);
-    return googleEntitlement(body.productId, result, now);
+    const value = googleEntitlement(body.productId, result, now);
+    report(revenueCatPurchase("google_play", body, googleCustomerId(result, body.credential), body.credential));
+    return value;
   } catch (error) {
     // Expired subscription tokens become unavailable after 60 days.
     if (error.providerStatus === 410) return entitlement(body.productId, false, null, now);
@@ -102,7 +104,7 @@ async function verifyGoogle(body, credentials, request = fetch, now = Date.now()
     throw error;
   }
 }
-async function verifyApple(body, key, request = fetch, now = Date.now()) {
+async function verifyApple(body, key, request = fetch, now = Date.now(), report = () => {}) {
   const seconds = Math.floor(now / 1000);
   const token = jwt({alg: "ES256", kid: APPLE_KEY_ID, typ: "JWT"},
     {iss: APPLE_ISSUER, iat: seconds, exp: seconds + 300, aud: "appstoreconnect-v1", bid: BUNDLE}, key, "sha256");
@@ -126,7 +128,11 @@ async function verifyApple(body, key, request = fetch, now = Date.now()) {
   const transaction = decodeAppleResponse(result.signedTransactionInfo);
   // Reject other apps before requesting any further customer data.
   if (transaction.bundleId !== BUNDLE || transaction.productId !== body.productId) throw new VerificationError("product_mismatch", 422);
-  if (body.productId === LIFETIME) return appleEntitlement(body.productId, transaction, null, null, now);
+  const appleReport = (value) => {
+    report(revenueCatPurchase("app_store", body, `spellbee_ios_${transaction.originalTransactionId}`, result.signedTransactionInfo));
+    return value;
+  };
+  if (body.productId === LIFETIME) return appleReport(appleEntitlement(body.productId, transaction, null, null, now));
   const statuses = await jsonRequest(`${host}/inApps/v1/subscriptions/${body.credential}`, options, request);
   const candidates = (statuses.data || []).flatMap((group) => group.lastTransactions || [])
     .map((item) => ({...item, transaction: decodeAppleResponse(item.signedTransactionInfo)}))
@@ -135,7 +141,38 @@ async function verifyApple(body, key, request = fetch, now = Date.now()) {
   if (!candidates.length) throw new VerificationError("invalid_store_response");
   // A subscription upgrade/downgrade may change the product in the same chain.
   const latest = candidates[0];
-  return appleEntitlement(latest.transaction.productId, latest.transaction, latest.status,
-    latest.signedRenewalInfo ? decodeAppleResponse(latest.signedRenewalInfo) : null, now);
+  return appleReport(appleEntitlement(latest.transaction.productId, latest.transaction, latest.status,
+    latest.signedRenewalInfo ? decodeAppleResponse(latest.signedRenewalInfo) : null, now));
 }
-module.exports = {validateRequest, verifyGoogle, verifyApple, googleEntitlement, appleEntitlement, VerificationError};
+// RevenueCat (dashboard only). The app does not use the RevenueCat SDK; after a
+// store has confirmed a purchase, the server records it in RevenueCat so the
+// studio sees SpellBee sales next to its other apps. Public SDK keys (the kind
+// shipped inside apps), not secrets. RevenueCat never decides entitlement here.
+const REVENUECAT_KEYS = {app_store: "appl_tMvdoFRShsLQCkAvIcKAXLaxSUy", google_play: "goog_BEioFubzGYBuMrgyBELQSTOfLpd"};
+function googleCustomerId(purchase, token) {
+  // Renewal order IDs are "GPA.x..0", "GPA.x..1": the root is stable per purchase.
+  const order = String(purchase.latestOrderId || purchase.orderId || "").split("..")[0];
+  if (/^GPA\.[\d-]{10,40}$/.test(order)) return `spellbee_play_${order}`;
+  return `spellbee_play_${crypto.createHash("sha256").update(token).digest("hex").slice(0, 32)}`;
+}
+function revenueCatPurchase(source, body, appUserId, fetchToken) {
+  return {platform: source === "app_store" ? "ios" : "android", appUserId, fetchToken, productId: body.productId};
+}
+// Never throws: a RevenueCat outage or a missing store credential in RevenueCat
+// must not change what the app is told.
+async function sendToRevenueCat(purchase, request = fetch, timeoutMs = 4000) {
+  if (!purchase || !purchase.fetchToken) return {sent: false, status: null};
+  const key = REVENUECAT_KEYS[purchase.platform === "ios" ? "app_store" : "google_play"];
+  const payload = {app_user_id: purchase.appUserId, fetch_token: purchase.fetchToken};
+  if (purchase.platform === "android") payload.product_id = purchase.productId;
+  try {
+    const response = await request("https://api.revenuecat.com/v1/receipts", {method: "POST",
+      headers: {"Authorization": `Bearer ${key}`, "Content-Type": "application/json", "X-Platform": purchase.platform},
+      body: JSON.stringify(payload), signal: AbortSignal.timeout(timeoutMs)});
+    return {sent: response.ok, status: response.status};
+  } catch (_) {
+    return {sent: false, status: null};
+  }
+}
+module.exports = {validateRequest, verifyGoogle, verifyApple, googleEntitlement, appleEntitlement, VerificationError,
+  sendToRevenueCat, googleCustomerId};

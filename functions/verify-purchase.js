@@ -4,7 +4,7 @@ const {defineSecret} = require("firebase-functions/params");
 const {getFirestore, Timestamp} = require("firebase-admin/firestore");
 const {logger} = require("firebase-functions");
 const {createHash} = require("node:crypto");
-const {validateRequest, verifyApple, verifyGoogle, VerificationError} = require("./purchases");
+const {validateRequest, verifyApple, verifyGoogle, sendToRevenueCat, VerificationError} = require("./purchases");
 const playAccount = defineSecret("SPELLBEE_PLAY_SERVICE_ACCOUNT");
 const appleKey = defineSecret("SPELLBEE_APPLE_IAP_KEY");
 
@@ -27,8 +27,15 @@ exports.spellbeeVerifyPurchase = onRequest({region: "us-central1", timeoutSecond
       if (counts[0] >= 120 || counts[1] >= 10000) throw new VerificationError("try_later", 429);
       refs.forEach((ref, index) => tx.set(ref, {requests: counts[index] + 1, expiresAt: Timestamp.fromMillis((hour + 48) * 3600000)}));
     });
+    let purchase = null;
+    const report = (value) => { purchase = value; };
     const result = req.body.source === "google_play" ?
-      await verifyGoogle(req.body, playAccount.value()) : await verifyApple(req.body, appleKey.value());
+      await verifyGoogle(req.body, playAccount.value(), fetch, Date.now(), report) :
+      await verifyApple(req.body, appleKey.value(), fetch, Date.now(), report);
+    // Record in RevenueCat before answering (work after the response can be
+    // frozen); bounded by a short timeout and never fails the request.
+    const recorded = await sendToRevenueCat(purchase);
+    if (!recorded.sent) logger.warn("RevenueCat record unsuccessful", {status: recorded.status, platform: purchase?.platform || null});
     res.status(200).json(result);
   } catch (error) {
     const known = error instanceof VerificationError;
